@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Control de vacas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--tx:#1f2a1f;--mut:#5f6b5f;--bd:#d6dbd2;--pri:#2e6b34;--rbg:#ffc7ce;--rtx:#9c0006;--gbg:#c6efce;--gtx:#006100;--xbg:#e7e6e6;--xtx:#444}
+@media (prefers-color-scheme:dark){:root{--bg:#161a16;--card:#212721;--tx:#eef2ec;--mut:#a3ada2;--bd:#3a423a;--pri:#6fbf76;--rbg:#5a1a20;--rtx:#ffb3bb;--gbg:#1b4a22;--gtx:#a6e8ae;--xbg:#3a3a3a;--xtx:#ddd}}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Arial,Helvetica,sans-serif;font-size:17px}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:22px;color:var(--pri);margin:8px 0 14px}h2{font-size:17px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:14px}
+input,select,button{font:inherit;padding:12px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);max-width:100%}
+#q{width:100%;box-sizing:border-box;font-size:22px;text-align:center}
+button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer}button.sec{background:var(--xbg);color:var(--xtx)}
+.badge{display:block;padding:12px;border-radius:10px;font-weight:bold;text-align:center;margin:10px 0}
+.red{background:var(--rbg);color:var(--rtx)}.green{background:var(--gbg);color:var(--gtx)}.grey{background:var(--xbg);color:var(--xtx)}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}.row span:first-child{color:var(--mut)}
+.item{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;margin-top:6px;cursor:pointer;font-weight:bold}
+.mut{color:var(--mut);font-size:15px}.form{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.form input,.form select{flex:1 1 130px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Control de vacas</h1>
+<div id="login" class="card" hidden>
+  <p>Entre con su cuenta de Google para ver los datos de su finca.</p>
+  <button id="btnLogin">Entrar con Google</button>
+</div>
+<div id="setup" class="card" hidden>
+  <h2>Su cuenta todavía no tiene finca</h2>
+  <p class="mut">Si es el dueño, cree la finca. Si es un trabajador, pídale al dueño que agregue su correo y vuelva a entrar.</p>
+  <div class="form"><input id="fn" placeholder="Nombre de la finca"><button id="btnFinca">Crear mi finca</button></div>
+</div>
+<div id="app" hidden>
+  <p class="mut"><span id="who"></span> · <a href="#" id="out">Salir</a></p>
+  <div class="card"><h2>Escriba el número de arete</h2>
+    <input id="q" type="text" autocomplete="off" placeholder="Ej: 101"><div id="result"></div></div>
+  <div class="card" id="alerts" hidden><h2>Vacas en alerta</h2><div id="alertList"></div></div>
+  <div class="card"><h2>Agregar un parto</h2>
+    <div class="form"><input id="pa" placeholder="Nº de arete"><input id="pf" type="date">
+    <select id="ps"><option value="">Sexo cría</option><option>Hembra</option><option>Macho</option></select><button id="pb">Guardar parto</button></div></div>
+  <div class="card" id="owner" hidden>
+    <h2>Administrar (solo el dueño)</h2>
+    <p class="mut">Cargar el Excel de la finca (hojas «Vacas» y «Partos»). Reemplaza los datos actuales.</p>
+    <input type="file" id="file" accept=".xlsx">
+    <p class="mut" style="margin-top:16px">Personas con acceso (correo de Google):</p>
+    <div id="members" class="mut"></div>
+    <div class="form"><input id="me" type="email" placeholder="correo@gmail.com"><button id="mb">Dar acceso</button></div>
+  </div>
+  <p id="msg" class="mut"></p>
+</div>
+<p id="status" class="mut"></p>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,onSnapshot,writeBatch,arrayUnion} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ====== Configuración de Firebase ======
+const firebaseConfig={apiKey:"AIzaSyD5G2eBJgI0BFXMLQKWBGbegt-Hcieu2HU",authDomain:"control-de-parto-de-vacas.firebaseapp.com",projectId:"control-de-parto-de-vacas",storageBucket:"control-de-parto-de-vacas.firebasestorage.app",messagingSenderId:"172943630089",appId:"1:172943630089:web:a97964275cf36457723dd8"};
+// ================================================================
+const MESES=9;
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+const $=id=>document.getElementById(id);
+const key=s=>String(s).trim().replace(/[^A-Za-z0-9_-]/g,"_");
+const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const fmt=i=>i?i.split("-").reverse().join("/"):"";
+let user=null,finca=null,fref=null,vref=null,cows={},unsub=null;
+
+function iso(x){
+  if(typeof x==="number")return new Date(Math.round((x-25569)*864e5)).toISOString().slice(0,10);
+  if(typeof x==="string"){const m=x.trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if(m)return `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
+    if(/^\d{4}-\d{2}-\d{2}$/.test(x.trim()))return x.trim()}
+  return "";
+}
+function addMonths(s,m){const [y,mo,d]=s.split("-").map(Number);
+  const last=new Date(Date.UTC(y,mo-1+m+1,0)).getUTCDate();
+  return new Date(Date.UTC(y,mo-1+m,Math.min(d,last)))}
+function info(c){
+  const ps=(c.partos||[]).filter(p=>p.fecha).sort((a,b)=>a.fecha<b.fecha?-1:1);
+  const o={ps,last:ps.length?ps[ps.length-1].fecha:"",cls:"grey",txt:"Sin partos registrados",alert:null,days:null};
+  if(c.estado==="Vendida"||c.estado==="Muerta"){o.txt="Fuera del hato ("+c.estado+")";return o}
+  if(!o.last)return o;
+  const n=new Date(),today=Date.UTC(n.getFullYear(),n.getMonth(),n.getDate());
+  const a=addMonths(o.last,MESES);o.alert=a.toISOString().slice(0,10);
+  o.days=Math.round((a.getTime()-today)/864e5);
+  if(o.days<=0){o.cls="red";o.txt="ALERTA: ya pasaron "+MESES+" meses del último parto ("+o.days+" días)"}
+  else{o.cls="green";o.txt="OK: faltan "+o.days+" días para los "+MESES+" meses"}
+  return o;
+}
+function show(c){
+  const r=$("result");r.replaceChildren();
+  if(!c){r.append(h("p","mut","No se encontró esa vaca."));return}
+  const i=info(c);r.append(h("span","badge "+i.cls,i.txt));
+  [["Arete",c.arete],["Raza",c.raza||"-"],["Nacimiento",fmt(c.nacimiento)||"-"],["Estado",c.estado||"-"],["Total de partos",i.ps.length],
+   ["Último parto",fmt(i.last)||"-"],["Fecha de alerta",fmt(i.alert)||"-"],["Observaciones",c.obs||"-"]]
+   .forEach(([a,b])=>{const d=h("div","row");d.append(h("span","",a),h("span","",String(b)));r.append(d)});
+  if(i.ps.length){const t=h("h2","","Partos");t.style.marginTop="12px";r.append(t);
+    i.ps.forEach((p,k)=>{const d=h("div","row");d.append(h("span","",(k+1)+"º · "+fmt(p.fecha)),h("span","",[p.sexo,p.cria].filter(Boolean).join(" · ")));r.append(d)})}
+}
+function search(){const v=$("q").value.trim().toLowerCase();
+  if(!v){$("result").replaceChildren();return}
+  show(Object.values(cows).find(c=>String(c.arete).toLowerCase()===v))}
+function renderAlerts(){
+  const l=Object.values(cows).map(c=>({c,i:info(c)})).filter(x=>x.i.cls==="red").sort((a,b)=>a.i.days-b.i.days);
+  $("alerts").hidden=!l.length;const b=$("alertList");b.replaceChildren();
+  l.forEach(({c,i})=>{const d=h("div","item red");d.append(h("span","","Arete "+c.arete),h("span","",i.days+" días"));
+    d.onclick=()=>{$("q").value=c.arete;search();scrollTo(0,0)};b.append(d)});
+}
+function renderMembers(){const m=$("members");m.replaceChildren();(finca.miembros||[]).forEach(e=>m.append(h("div","",e)))}
+
+async function entrar(u){
+  user=u;$("login").hidden=true;$("status").textContent="Cargando…";
+  try{
+    const s=await getDocs(query(collection(db,"fincas"),where("miembros","array-contains",u.email.toLowerCase())));
+    if(s.empty){$("status").textContent="";$("setup").hidden=false;return}
+    const d=s.docs[0];fref=doc(db,"fincas",d.id);vref=collection(db,"fincas",d.id,"vacas");finca=d.data();
+    $("setup").hidden=false;$("setup").hidden=true;$("app").hidden=false;$("who").textContent=u.email;
+    $("owner").hidden=finca.owner!==u.uid;if(finca.owner===u.uid)renderMembers();
+    unsub=onSnapshot(vref,s=>{cows={};s.docs.forEach(x=>cows[x.id]=x.data());
+      $("status").textContent=s.size?"":"Todavía no hay vacas cargadas. El dueño debe cargar el Excel.";search();renderAlerts()},
+      ()=>$("status").textContent="No se pudieron leer los datos.");
+  }catch(e){$("status").textContent="No se pudo cargar. Revise la configuración."}
+}
+onAuthStateChanged(auth,u=>{if(u)entrar(u);else{user=null;unsub&&unsub();$("app").hidden=true;$("setup").hidden=true;$("login").hidden=false;$("status").textContent=""}});
+$("btnLogin").onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(()=>$("status").textContent="No se pudo iniciar sesión.");
+$("out").onclick=e=>{e.preventDefault();signOut(auth)};
+$("btnFinca").onclick=async()=>{const n=$("fn").value.trim()||"Mi finca";
+  try{await addDoc(collection(db,"fincas"),{nombre:n,owner:user.uid,miembros:[user.email.toLowerCase()]});$("setup").hidden=true;entrar(user)}
+  catch(e){$("status").textContent="No se pudo crear la finca."}};
+$("q").addEventListener("input",search);
+$("mb").onclick=async()=>{const e=$("me").value.trim().toLowerCase();if(!e.includes("@"))return;
+  try{await updateDoc(fref,{miembros:arrayUnion(e)});finca.miembros=[...new Set([...(finca.miembros||[]),e])];renderMembers();$("me").value=""}
+  catch(x){$("msg").textContent="No se pudo dar acceso."}};
+$("pb").onclick=async()=>{const m=$("msg"),a=$("pa").value.trim(),f=$("pf").value,k=key(a),c=cows[k];
+  if(!c){m.textContent="Ese arete no está registrado.";return}if(!f){m.textContent="Escoja la fecha del parto.";return}
+  try{await updateDoc(doc(vref,k),{partos:[...(c.partos||[]),{fecha:f,sexo:$("ps").value,cria:""}]});
+    m.textContent="Parto guardado.";$("pa").value="";$("pf").value="";$("ps").value=""}catch(e){m.textContent="No se pudo guardar."}};
+
+async function importar(file){
+  const m=$("msg");
+  try{
+    const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});
+    if(!wb.Sheets["Vacas"]||!wb.Sheets["Partos"]){m.textContent="El archivo debe tener las hojas «Vacas» y «Partos».";return}
+    const vs=XLSX.utils.sheet_to_json(wb.Sheets["Vacas"],{range:4,raw:true}),ps=XLSX.utils.sheet_to_json(wb.Sheets["Partos"],{range:3,raw:true});
+    const N="Nº de vaca",nuevo={};
+    vs.forEach(r=>{const a=String(r[N]??"").trim();if(!a)return;const ob=String(r["Observaciones"]||"");
+      nuevo[key(a)]={arete:a,raza:String(r["Raza"]||""),nacimiento:iso(r["Fecha de nacimiento"]),estado:String(r["Estado"]||"Activa"),obs:ob.startsWith("(ejemplo")?"":ob,partos:[]}});
+    let sin=0;
+    ps.forEach(r=>{const a=String(r[N]??"").trim();if(!a)return;const c=nuevo[key(a)];if(!c){sin++;return}
+      const f=iso(r["Fecha del parto"]);if(f)c.partos.push({fecha:f,sexo:String(r["Sexo de la cría"]||""),cria:String(r["Nº o nombre de la cría"]||"")})});
+    const ops=Object.keys(nuevo).map(k=>[k,nuevo[k]]).concat(Object.keys(cows).filter(k=>!nuevo[k]).map(k=>[k,null]));
+    for(let i=0;i<ops.length;i+=400){const b=writeBatch(db);
+      ops.slice(i,i+400).forEach(([k,v])=>v?b.set(doc(vref,k),v):b.delete(doc(vref,k)));await b.commit();
+      m.textContent="Guardando… "+Math.min(i+400,ops.length)+" de "+ops.length}
+    m.textContent="Listo: "+Object.keys(nuevo).length+" vacas cargadas."+(sin?" ("+sin+" partos con un Nº de vaca que no existe en «Vacas».)":"");
+  }catch(e){m.textContent="No se pudo cargar el archivo. Revise que sea el Excel de control de vacas."}
+}
+$("file").addEventListener("change",e=>{if(e.target.files[0])importar(e.target.files[0]);e.target.value=""});
+</script>
+</body>
+</html>
