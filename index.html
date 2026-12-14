@@ -20,7 +20,7 @@ button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer
 .row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}.row span:first-child{color:var(--mut)}
 .item{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;margin-top:6px;cursor:pointer;font-weight:bold}
 .mut{color:var(--mut);font-size:15px}.form{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.form input,.form select{flex:1 1 130px}
-[hidden]{display:none!important}
+[hidden]{display:none!important}a{color:var(--pri)}
 </style>
 </head>
 <body>
@@ -43,6 +43,12 @@ button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer
   <div class="card"><h2>Agregar un parto</h2>
     <div class="form"><input id="pa" placeholder="Nº de arete"><input id="pf" type="date">
     <select id="ps"><option value="">Sexo cría</option><option>Hembra</option><option>Macho</option></select><button id="pb">Guardar parto</button></div></div>
+  <div class="card"><h2>Agregar o editar una vaca</h2>
+    <div class="form"><input id="va" placeholder="Nº de arete"><input id="vr" placeholder="Raza"><input id="vn" type="date" title="Fecha de nacimiento">
+    <select id="ve"><option>Activa</option><option>Vendida</option><option>Muerta</option></select><input id="vo" placeholder="Observaciones"><button id="vb">Guardar vaca</button></div>
+    <p class="mut">Para cambiar una vaca que ya existe, búsquela arriba y pulse «Editar datos».</p></div>
+  <div class="card"><h2>Excel</h2><p class="mut">Descarga todos los datos actuales en el mismo formato del Excel de control.</p>
+    <button id="dl">Descargar Excel actualizado</button></div>
   <div class="card" id="owner" hidden>
     <h2>Administrar (solo el dueño)</h2>
     <p class="mut">Cargar el Excel de la finca (hojas «Vacas» y «Partos»). Reemplaza los datos actuales.</p>
@@ -58,7 +64,7 @@ button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,onSnapshot,writeBatch,arrayUnion} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch,arrayUnion} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ====== Configuración de Firebase ======
 const firebaseConfig={apiKey:"AIzaSyD5G2eBJgI0BFXMLQKWBGbegt-Hcieu2HU",authDomain:"control-de-parto-de-vacas.firebaseapp.com",projectId:"control-de-parto-de-vacas",storageBucket:"control-de-parto-de-vacas.firebasestorage.app",messagingSenderId:"172943630089",appId:"1:172943630089:web:a97964275cf36457723dd8"};
@@ -101,8 +107,31 @@ function show(c){
    ["Último parto",fmt(i.last)||"-"],["Fecha de alerta",fmt(i.alert)||"-"],["Observaciones",c.obs||"-"]]
    .forEach(([a,b])=>{const d=h("div","row");d.append(h("span","",a),h("span","",String(b)));r.append(d)});
   if(i.ps.length){const t=h("h2","","Partos");t.style.marginTop="12px";r.append(t);
-    i.ps.forEach((p,k)=>{const d=h("div","row");d.append(h("span","",(k+1)+"º · "+fmt(p.fecha)),h("span","",[p.sexo,p.cria].filter(Boolean).join(" · ")));r.append(d)})}
+    i.ps.forEach((p,k)=>{const d=h("div","row");const x=h("button","sec","✕");x.style.padding="2px 10px";
+      x.onclick=async()=>{if(!confirm("¿Quitar este parto?"))return;const arr=[...(c.partos||[])];
+        const ix=arr.findIndex(q=>q.fecha===p.fecha&&q.sexo===p.sexo&&q.cria===p.cria);if(ix>=0)arr.splice(ix,1);
+        try{await updateDoc(doc(vref,key(c.arete)),{partos:arr})}catch(e){$("msg").textContent="No se pudo quitar el parto."}};
+      d.append(h("span","",(k+1)+"º · "+fmt(p.fecha)),h("span","",[p.sexo,p.cria].filter(Boolean).join(" · ")),x);r.append(d)})}
+  const ac=h("div","form"),be=h("button","sec","Editar datos");
+  be.onclick=()=>{$("va").value=c.arete;$("vr").value=c.raza||"";$("vn").value=c.nacimiento||"";$("ve").value=c.estado||"Activa";$("vo").value=c.obs||"";$("vb").scrollIntoView({behavior:"smooth"})};
+  ac.append(be);
+  if(finca.owner===user.uid){const bd=h("button","sec","Eliminar vaca");
+    bd.onclick=async()=>{if(!confirm("¿Eliminar la vaca "+c.arete+" y todos sus partos?"))return;
+      try{await deleteDoc(doc(vref,key(c.arete)));$("q").value=""}catch(e){$("msg").textContent="No se pudo eliminar."}};ac.append(bd)}
+  r.append(ac);
 }
+$("vb").onclick=async()=>{const m=$("msg"),a=$("va").value.trim();if(!a){m.textContent="Escriba el número de arete.";return}
+  const k=key(a),old=cows[k]||{};
+  try{await setDoc(doc(vref,k),{arete:a,raza:$("vr").value.trim(),nacimiento:$("vn").value,estado:$("ve").value,obs:$("vo").value.trim(),partos:old.partos||[]});
+    m.textContent="Vaca guardada.";["va","vr","vn","vo"].forEach(i=>$(i).value="");$("ve").value="Activa"}catch(e){m.textContent="No se pudo guardar."}};
+$("dl").onclick=()=>{
+  const list=Object.values(cows).sort((a,b)=>String(a.arete).localeCompare(String(b.arete),undefined,{numeric:true}));
+  const V=[[],[],[],[],["Nº de vaca","Raza","Fecha de nacimiento","Estado","Total de partos","Último parto","Fecha de alerta","Días que faltan","AVISO","Observaciones"]];
+  const P=[[],[],[],["Fecha del parto","Nº de vaca","Nº de parto de esa vaca","Sexo de la cría","Nº o nombre de la cría","Observaciones"]];
+  list.forEach(c=>{const i=info(c);V.push([c.arete,c.raza||"",fmt(c.nacimiento),c.estado||"",i.ps.length,fmt(i.last),fmt(i.alert),i.days??"",i.txt,c.obs||""]);
+    i.ps.forEach((p,k)=>P.push([fmt(p.fecha),c.arete,k+1,p.sexo||"",p.cria||"",""]))});
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(V),"Vacas");XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(P),"Partos");
+  XLSX.writeFile(wb,"Control_Vacas_Partos_"+new Date().toISOString().slice(0,10)+".xlsx")};
 function search(){const v=$("q").value.trim().toLowerCase();
   if(!v){$("result").replaceChildren();return}
   show(Object.values(cows).find(c=>String(c.arete).toLowerCase()===v))}
