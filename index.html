@@ -20,7 +20,7 @@ button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer
 .row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}.row span:first-child{color:var(--mut)}
 .item{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;margin-top:6px;cursor:pointer;font-weight:bold}
 .mut{color:var(--mut);font-size:15px}.form{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.form input,.form select{flex:1 1 130px}
-[hidden]{display:none!important}a{color:var(--pri)}
+[hidden]{display:none!important}.m{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--bd);font-size:15px}.m button{padding:6px 10px;font-size:14px}a{color:var(--pri)}
 </style>
 </head>
 <body>
@@ -50,12 +50,13 @@ button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer
   <div class="card"><h2>Excel</h2><p class="mut">Descarga todos los datos actuales en el mismo formato del Excel de control.</p>
     <button id="dl">Descargar Excel actualizado</button></div>
   <div class="card" id="owner" hidden>
-    <h2>Administrar (solo el dueño)</h2>
+    <h2>Panel de administración (solo administradores)</h2>
     <p class="mut">Cargar el Excel de la finca (hojas «Vacas» y «Partos»). Reemplaza los datos actuales.</p>
     <input type="file" id="file" accept=".xlsx">
-    <p class="mut" style="margin-top:16px">Personas con acceso (correo de Google):</p>
-    <div id="members" class="mut"></div>
+    <p class="mut" style="margin-top:16px"><b>Personas con acceso</b> (correo de Google):</p>
+    <div id="members"></div>
     <div class="form"><input id="me" type="email" placeholder="correo@gmail.com"><button id="mb">Dar acceso</button></div>
+    <label class="mut" style="display:block;margin-top:8px"><input type="checkbox" id="ma" style="padding:0;width:auto"> Darle también permisos de administrador</label>
   </div>
   <p id="msg" class="mut"></p>
 </div>
@@ -64,7 +65,7 @@ button{background:var(--pri);color:#fff;border:0;font-weight:bold;cursor:pointer
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch,arrayUnion} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch,arrayUnion,arrayRemove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ====== Configuración de Firebase ======
 const firebaseConfig={apiKey:"AIzaSyD5G2eBJgI0BFXMLQKWBGbegt-Hcieu2HU",authDomain:"control-de-parto-de-vacas.firebaseapp.com",projectId:"control-de-parto-de-vacas",storageBucket:"control-de-parto-de-vacas.firebasestorage.app",messagingSenderId:"172943630089",appId:"1:172943630089:web:a97964275cf36457723dd8"};
@@ -75,7 +76,7 @@ const $=id=>document.getElementById(id);
 const key=s=>String(s).trim().replace(/[^A-Za-z0-9_-]/g,"_");
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const fmt=i=>i?i.split("-").reverse().join("/"):"";
-let user=null,finca=null,fref=null,vref=null,cows={},unsub=null;
+let user=null,finca=null,fref=null,vref=null,cows={},unsub=null,unsubF=null;
 
 function iso(x){
   if(typeof x==="number")return new Date(Math.round((x-25569)*864e5)).toISOString().slice(0,10);
@@ -115,7 +116,7 @@ function show(c){
   const ac=h("div","form"),be=h("button","sec","Editar datos");
   be.onclick=()=>{$("va").value=c.arete;$("vr").value=c.raza||"";$("vn").value=c.nacimiento||"";$("ve").value=c.estado||"Activa";$("vo").value=c.obs||"";$("vb").scrollIntoView({behavior:"smooth"})};
   ac.append(be);
-  if(finca.owner===user.uid){const bd=h("button","sec","Eliminar vaca");
+  if(isAdmin()){const bd=h("button","sec","Eliminar vaca");
     bd.onclick=async()=>{if(!confirm("¿Eliminar la vaca "+c.arete+" y todos sus partos?"))return;
       try{await deleteDoc(doc(vref,key(c.arete)));$("q").value=""}catch(e){$("msg").textContent="No se pudo eliminar."}};ac.append(bd)}
   r.append(ac);
@@ -141,7 +142,19 @@ function renderAlerts(){
   l.forEach(({c,i})=>{const d=h("div","item red");d.append(h("span","","Arete "+c.arete),h("span","",i.days+" días"));
     d.onclick=()=>{$("q").value=c.arete;search();scrollTo(0,0)};b.append(d)});
 }
-function renderMembers(){const m=$("members");m.replaceChildren();(finca.miembros||[]).forEach(e=>m.append(h("div","",e)))}
+const isAdmin=()=>!!finca&&!!user&&(finca.owner===user.uid||(finca.admins||[]).includes(user.email.toLowerCase()));
+async function cambiar(c){try{await updateDoc(fref,c);$("msg").textContent="Listo."}catch(e){$("msg").textContent="No se pudo cambiar el acceso."}}
+function renderMembers(){
+  const m=$("members");m.replaceChildren();const yo=user.email.toLowerCase();
+  (finca.miembros||[]).forEach(e=>{
+    const dueno=e===finca.ownerEmail,adm=(finca.admins||[]).includes(e);
+    const row=h("div","m");row.append(h("span","",e+" · "+(dueno?"Dueño":adm?"Administrador":"Miembro")));
+    if(!dueno&&e!==yo){const b=h("span"),t=h("button","sec",adm?"Quitar admin":"Hacer admin"),q=h("button","sec","Quitar acceso");
+      t.onclick=()=>cambiar({admins:adm?arrayRemove(e):arrayUnion(e)});
+      q.onclick=()=>{if(confirm("¿Quitar el acceso a "+e+"?"))cambiar({miembros:arrayRemove(e),admins:arrayRemove(e)})};
+      b.append(t," ",q);row.append(b)}
+    m.append(row)})}
+function applyRole(){$("owner").hidden=!isAdmin();if(isAdmin())renderMembers();search()}
 
 async function entrar(u){
   user=u;$("login").hidden=true;$("status").textContent="Cargando…";
@@ -150,22 +163,25 @@ async function entrar(u){
     if(s.empty){$("status").textContent="";$("setup").hidden=false;return}
     const d=s.docs[0];fref=doc(db,"fincas",d.id);vref=collection(db,"fincas",d.id,"vacas");finca=d.data();
     $("setup").hidden=false;$("setup").hidden=true;$("app").hidden=false;$("who").textContent=u.email;
-    $("owner").hidden=finca.owner!==u.uid;if(finca.owner===u.uid)renderMembers();
+    if(finca.owner===u.uid&&!finca.ownerEmail){const em=u.email.toLowerCase();
+      try{await updateDoc(fref,{ownerEmail:em,admins:arrayUnion(em)});finca.ownerEmail=em;finca.admins=[...(finca.admins||[]),em]}catch(e){}}
+    applyRole();
+    unsubF=onSnapshot(fref,x=>{if(x.exists()){finca=x.data();applyRole()}});
     unsub=onSnapshot(vref,s=>{cows={};s.docs.forEach(x=>cows[x.id]=x.data());
       $("status").textContent=s.size?"":"Todavía no hay vacas cargadas. El dueño debe cargar el Excel.";search();renderAlerts()},
       ()=>$("status").textContent="No se pudieron leer los datos.");
   }catch(e){$("status").textContent="No se pudo cargar. Revise la configuración."}
 }
-onAuthStateChanged(auth,u=>{if(u)entrar(u);else{user=null;unsub&&unsub();$("app").hidden=true;$("setup").hidden=true;$("login").hidden=false;$("status").textContent=""}});
+onAuthStateChanged(auth,u=>{if(u)entrar(u);else{user=null;unsub&&unsub();unsubF&&unsubF();$("app").hidden=true;$("setup").hidden=true;$("login").hidden=false;$("status").textContent=""}});
 $("btnLogin").onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(()=>$("status").textContent="No se pudo iniciar sesión.");
 $("out").onclick=e=>{e.preventDefault();signOut(auth)};
 $("btnFinca").onclick=async()=>{const n=$("fn").value.trim()||"Mi finca";
-  try{await addDoc(collection(db,"fincas"),{nombre:n,owner:user.uid,miembros:[user.email.toLowerCase()]});$("setup").hidden=true;entrar(user)}
+  try{await addDoc(collection(db,"fincas"),{nombre:n,owner:user.uid,ownerEmail:user.email.toLowerCase(),admins:[user.email.toLowerCase()],miembros:[user.email.toLowerCase()]});$("setup").hidden=true;entrar(user)}
   catch(e){$("status").textContent="No se pudo crear la finca."}};
 $("q").addEventListener("input",search);
 $("mb").onclick=async()=>{const e=$("me").value.trim().toLowerCase();if(!e.includes("@"))return;
-  try{await updateDoc(fref,{miembros:arrayUnion(e)});finca.miembros=[...new Set([...(finca.miembros||[]),e])];renderMembers();$("me").value=""}
-  catch(x){$("msg").textContent="No se pudo dar acceso."}};
+  const c={miembros:arrayUnion(e)};if($("ma").checked)c.admins=arrayUnion(e);
+  await cambiar(c);$("me").value="";$("ma").checked=false};
 $("pb").onclick=async()=>{const m=$("msg"),a=$("pa").value.trim(),f=$("pf").value,k=key(a),c=cows[k];
   if(!c){m.textContent="Ese arete no está registrado.";return}if(!f){m.textContent="Escoja la fecha del parto.";return}
   try{await updateDoc(doc(vref,k),{partos:[...(c.partos||[]),{fecha:f,sexo:$("ps").value,cria:""}]});
