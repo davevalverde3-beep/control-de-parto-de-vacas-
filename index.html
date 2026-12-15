@@ -76,6 +76,9 @@ a{color:var(--pr);font-weight:700}
     <div class="card"><h2>Vacas en alerta</h2>
       <p class="mut">Son las vacas a las que ya se les cumplieron los 9 meses desde el último parto. Toque una para ver su ficha.</p>
       <div id="alertList"></div></div>
+    <div class="card"><h2>Crías sin arete</h2>
+      <p class="mut">Partos de hace entre 3 y 12 meses que todavía no tienen el arete de la cría. Toque uno para ponerlo.</p>
+      <div id="criaList"></div></div>
   </section>
 
   <section id="t-registrar" hidden>
@@ -135,7 +138,7 @@ import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,
 // ====== Configuración de Firebase ======
 const firebaseConfig={apiKey:"AIzaSyD5G2eBJgI0BFXMLQKWBGbegt-Hcieu2HU",authDomain:"control-de-parto-de-vacas.firebaseapp.com",projectId:"control-de-parto-de-vacas",storageBucket:"control-de-parto-de-vacas.firebasestorage.app",messagingSenderId:"172943630089",appId:"1:172943630089:web:a97964275cf36457723dd8"};
 // ================================================================
-const MESES=9;
+const MESES=9,CRIA_MIN=3,CRIA_MAX=12;
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
 const $=id=>document.getElementById(id);
 const key=s=>String(s).trim().replace(/[^A-Za-z0-9_-]/g,"_");
@@ -188,15 +191,19 @@ function show(c){
   [["Partos",i.ps.length],["Último parto",fmt(i.last)||"-"],["Fecha de alerta",fmt(i.alert)||"-"]].forEach(([a,b])=>{const d=h("div","tile");d.append(h("span","",a),h("b","",String(b)));t.append(d)});
   r.append(t);
   const f=h("div");f.style.marginTop="8px";
-  [["Arete",c.arete],["Raza",c.raza||"-"],["Nacimiento",fmt(c.nacimiento)||"-"],["Estado",c.estado||"-"],["Observaciones",c.obs||"-"]]
+  [["Arete",c.arete],c.sexo?["Sexo",c.sexo]:null,c.madre?["Madre","Arete "+c.madre]:null,["Raza",c.raza||"-"],["Nacimiento",fmt(c.nacimiento)||"-"],["Estado",c.estado||"-"],["Observaciones",c.obs||"-"]].filter(Boolean)
    .forEach(([a,b])=>{const d=h("div","row");d.append(h("span","",a),h("span","",String(b)));f.append(d)});
   r.append(f);
   if(i.ps.length){const t2=h("h2","","Partos de esta vaca");t2.style.marginTop="14px";r.append(t2);
-    i.ps.forEach((p,k)=>{const d=h("div","row"),x=h("button","sec sm","Quitar");
+    i.ps.forEach((p,k)=>{const d=h("div","row"),x=h("button","sec sm","Quitar");d.style.flexWrap="wrap";
       x.onclick=async()=>{if(!confirm("¿Quitar este parto?"))return;const arr=[...(c.partos||[])];
         const ix=arr.findIndex(q=>q.fecha===p.fecha&&q.sexo===p.sexo&&q.cria===p.cria);if(ix>=0)arr.splice(ix,1);
         try{await updateDoc(doc(vref,key(c.arete)),{partos:arr});say("Listo, el parto fue quitado.")}catch(e){say("No se pudo quitar el parto.")}};
-      d.append(h("span","",(k+1)+"º parto · "+fmt(p.fecha)),h("span","",p.sexo||""),x);r.append(d)})}
+      d.append(h("span","",(k+1)+"º parto · "+fmt(p.fecha)),h("span","",[p.sexo,p.cria?"Cría: arete "+p.cria:""].filter(Boolean).join(" · ")),x);r.append(d);
+      if(!p.cria){const b=h("button","sec sm","Ponerle arete a la cría");b.style.margin="6px 0";
+        b.onclick=()=>{const inp=h("input");inp.placeholder="Arete de la cría";inp.setAttribute("aria-label","Arete de la cría");
+          const ok=h("button","sm","Guardar arete");ok.style.marginTop="8px";ok.onclick=()=>ponerArete(c,p,inp.value.trim());
+          b.replaceWith(inp,ok);inp.focus()};r.append(b)}})}
   const b1=h("button","","Registrar parto de esta vaca");
   b1.onclick=()=>{$("pa").value=c.arete;go("registrar");$("pf").focus()};r.append(b1);
   const b2=h("button","sec","Cambiar datos de la vaca");
@@ -205,6 +212,16 @@ function show(c){
     b3.onclick=async()=>{if(!confirm("¿Eliminar la vaca "+c.arete+" y todos sus partos?"))return;
       try{await deleteDoc(doc(vref,key(c.arete)));$("q").value="";say("La vaca fue eliminada.")}catch(e){say("No se pudo eliminar.")}};r.append(b3)}
 }
+async function ponerArete(c,p,a){
+  if(!a){say("Escriba el arete de la cría.");return}
+  const k=key(a);if(cows[k]){say("Ese arete ya existe. Use otro.");return}
+  const arr=[...(c.partos||[])],ix=arr.findIndex(q=>q.fecha===p.fecha&&q.sexo===p.sexo&&!q.cria);
+  if(ix<0){say("No se encontró el parto.");return}
+  arr[ix]={...arr[ix],cria:a};
+  try{const b=writeBatch(db);
+    b.set(doc(vref,k),{arete:a,raza:c.raza||"",nacimiento:p.fecha,estado:"Activa",obs:"",partos:[],madre:c.arete,sexo:p.sexo||""});
+    b.update(doc(vref,key(c.arete)),{partos:arr});await b.commit();
+    say("Listo, la cría quedó registrada con el arete "+a+".")}catch(e){say("No se pudo guardar. Intente otra vez.")}}
 function search(){const v=$("q").value.trim().toLowerCase();
   if(!v){$("result").replaceChildren();return}
   show(Object.values(cows).find(c=>String(c.arete).toLowerCase()===v))}
@@ -215,6 +232,13 @@ function renderAlerts(){
   if(!l.length)b.append(h("p","mut","Ninguna vaca está en alerta. Todo al día."));
   l.forEach(({c,i})=>{const d=h("div","item red");d.append(h("span","","Arete "+c.arete),h("span","",i.days+" días"));
     d.onclick=()=>{$("q").value=c.arete;search();go("buscar")};b.append(d)});
+  const cl=$("criaList");cl.replaceChildren();
+  const f=m=>{const x=new Date();x.setMonth(x.getMonth()-m);return x.toISOString().slice(0,10)},lo=f(CRIA_MAX),hi=f(CRIA_MIN);let n=0;
+  Object.values(cows).forEach(c=>{if(c.estado==="Vendida"||c.estado==="Muerta")return;
+    (c.partos||[]).forEach(p=>{if(!p.cria&&p.fecha&&p.fecha<=hi&&p.fecha>=lo){n++;const d=h("div","item grey");
+      d.append(h("span","","Vaca "+c.arete),h("span","","parió el "+fmt(p.fecha)));
+      d.onclick=()=>{$("q").value=c.arete;search();go("buscar")};cl.append(d)}})});
+  if(!n)cl.append(h("p","mut","No hay crías pendientes de arete."));
 }
 async function cambiar(c){try{await updateDoc(fref,c);say("Listo, el cambio quedó guardado.")}catch(e){say("No se pudo cambiar el acceso.")}}
 function renderMembers(){
@@ -265,13 +289,13 @@ $("pb").onclick=async()=>{const a=$("pa").value.trim(),f=$("pf").value,k=key(a),
   catch(e){say("No se pudo guardar. Intente otra vez.")}};
 $("vb").onclick=async()=>{const a=$("va").value.trim();if(!a){say("Escriba el número de arete.");return}
   const k=key(a),old=cows[k]||{};
-  try{await setDoc(doc(vref,k),{arete:a,raza:$("vr").value.trim(),nacimiento:$("vn").value,estado:$("ve").value,obs:$("vo").value.trim(),partos:old.partos||[]});
+  try{await setDoc(doc(vref,k),{...old,arete:a,raza:$("vr").value.trim(),nacimiento:$("vn").value,estado:$("ve").value,obs:$("vo").value.trim(),partos:old.partos||[]});
     say("Listo, la vaca quedó guardada.");["va","vr","vn","vo"].forEach(i=>$(i).value="");$("ve").value="Activa"}catch(e){say("No se pudo guardar. Intente otra vez.")}};
 $("dl").onclick=()=>{
   const list=Object.values(cows).sort((a,b)=>String(a.arete).localeCompare(String(b.arete),undefined,{numeric:true}));
-  const V=[[],[],[],[],["Nº de vaca","Raza","Fecha de nacimiento","Estado","Total de partos","Último parto","Fecha de alerta","Días que faltan","AVISO","Observaciones"]];
+  const V=[[],[],[],[],["Nº de vaca","Raza","Fecha de nacimiento","Estado","Total de partos","Último parto","Fecha de alerta","Días que faltan","AVISO","Observaciones","Arete de la madre","Sexo"]];
   const P=[[],[],[],["Fecha del parto","Nº de vaca","Nº de parto de esa vaca","Sexo de la cría","Nº o nombre de la cría","Observaciones"]];
-  list.forEach(c=>{const i=info(c);V.push([c.arete,c.raza||"",fmt(c.nacimiento),c.estado||"",i.ps.length,fmt(i.last),fmt(i.alert),i.days??"",i.tit+": "+i.txt,c.obs||""]);
+  list.forEach(c=>{const i=info(c);V.push([c.arete,c.raza||"",fmt(c.nacimiento),c.estado||"",i.ps.length,fmt(i.last),fmt(i.alert),i.days??"",i.tit+": "+i.txt,c.obs||"",c.madre||"",c.sexo||""]);
     i.ps.forEach((p,k)=>P.push([fmt(p.fecha),c.arete,k+1,p.sexo||"",p.cria||"",""]))});
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(V),"Vacas");XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(P),"Partos");
   XLSX.writeFile(wb,"Control_Vacas_Partos_"+new Date().toISOString().slice(0,10)+".xlsx")};
@@ -283,7 +307,7 @@ async function importar(file){
     const vs=XLSX.utils.sheet_to_json(wb.Sheets["Vacas"],{range:4,raw:true}),ps=XLSX.utils.sheet_to_json(wb.Sheets["Partos"],{range:3,raw:true});
     const N="Nº de vaca",nuevo={};
     vs.forEach(r=>{const a=String(r[N]??"").trim();if(!a)return;const ob=String(r["Observaciones"]||"");
-      nuevo[key(a)]={arete:a,raza:String(r["Raza"]||""),nacimiento:iso(r["Fecha de nacimiento"]),estado:String(r["Estado"]||"Activa"),obs:ob.startsWith("(ejemplo")?"":ob,partos:[]}});
+      nuevo[key(a)]={arete:a,raza:String(r["Raza"]||""),nacimiento:iso(r["Fecha de nacimiento"]),estado:String(r["Estado"]||"Activa"),obs:ob.startsWith("(ejemplo")?"":ob,madre:String(r["Arete de la madre"]||""),sexo:String(r["Sexo"]||""),partos:[]}});
     let sin=0;
     ps.forEach(r=>{const a=String(r[N]??"").trim();if(!a)return;const c=nuevo[key(a)];if(!c){sin++;return}
       const f=iso(r["Fecha del parto"]);if(f)c.partos.push({fecha:f,sexo:String(r["Sexo de la cría"]||""),cria:String(r["Nº o nombre de la cría"]||"")})});
