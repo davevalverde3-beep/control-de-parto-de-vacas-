@@ -1,5 +1,3 @@
-# control-de-parto-de-vacas-
-
 Cattle and Calving Management
 
 This website is designed to help manage the cattle on a farm. It allows you to record calvings, look up individual cows by their ear tag number, and receive an alert when 9 months have passed since a cow's last calving. It is tailored for farmers and farm workers who may not have much experience with technology; therefore, it features large text, large buttons, and simple, easy-to-understand language. It can be accessed via mobile phone or computer.
