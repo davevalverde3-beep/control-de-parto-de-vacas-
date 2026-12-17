@@ -139,9 +139,9 @@ import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,collection,doc,query,where,getDocs,addDoc,setDoc,updateDoc,deleteDoc,onSnapshot,writeBatch,arrayUnion,arrayRemove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// ====== Configuración de Firebase ======
+
 const firebaseConfig={apiKey:"AIzaSyD5G2eBJgI0BFXMLQKWBGbegt-Hcieu2HU",authDomain:"control-de-parto-de-vacas.firebaseapp.com",projectId:"control-de-parto-de-vacas",storageBucket:"control-de-parto-de-vacas.firebasestorage.app",messagingSenderId:"172943630089",appId:"1:172943630089:web:a97964275cf36457723dd8"};
-// ================================================================
+
 const MESES=9,CRIA_MIN=3,CRIA_MAX=12;
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
 const $=id=>document.getElementById(id);
