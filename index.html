@@ -48,7 +48,7 @@ a{color:var(--pr);font-weight:700}
 <body>
 <div class="top">
   <svg width="36" height="36" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--pr)"/><path d="M6 10l5 3M26 10l-5 3" stroke="var(--onp)" stroke-width="3" stroke-linecap="round"/><ellipse cx="16" cy="18" rx="8" ry="7" fill="var(--onp)"/><circle cx="12.5" cy="16" r="1.2" fill="var(--pr)"/><circle cx="19.5" cy="16" r="1.2" fill="var(--pr)"/></svg>
-  <b>Control de vacas</b>
+  <div><b>Control de vacas</b><div class="mut" id="fname"></div></div>
 </div>
 <main>
 <div id="login" class="card" hidden>
@@ -108,6 +108,10 @@ a{color:var(--pr);font-weight:700}
       <button class="sec" id="out">Salir</button></div>
     <div class="card" id="owner" hidden>
       <h2>Administración</h2>
+      <label class="lb" for="nf" style="margin-top:0">Nombre de la finca</label>
+      <input id="nf" placeholder="Ej: Finca La Esperanza">
+      <button id="nb">Guardar nombre</button>
+      <hr style="border:0;border-top:1px solid var(--ln);margin:18px 0">
       <p><b>Personas con acceso</b></p>
       <div id="members"></div>
       <label class="lb" for="me">Dar acceso a otra persona (su correo de Google)</label>
@@ -252,7 +256,9 @@ function renderMembers(){
       q.onclick=()=>{if(confirm("¿Quitar el acceso a "+e+"?"))cambiar({miembros:arrayRemove(e),admins:arrayRemove(e)})};
       b.style.display="flex";b.style.gap="6px";b.append(t,q);row.append(b)}
     m.append(row)})}
-function applyRole(){$("owner").hidden=!isAdmin();if(isAdmin())renderMembers();search()}
+function applyRole(){$("owner").hidden=!isAdmin();if(isAdmin())renderMembers();
+  $("fname").textContent=finca.nombre||"";document.title=(finca.nombre?finca.nombre+" · ":"")+"Control de vacas";
+  if(document.activeElement!==$("nf"))$("nf").value=finca.nombre||"";search()}
 
 async function entrar(u){
   user=u;$("login").hidden=true;$("status").textContent="Cargando…";
@@ -277,6 +283,7 @@ $("btnFinca").onclick=async()=>{const n=$("fn").value.trim()||"Mi finca";
   try{await addDoc(collection(db,"fincas"),{nombre:n,owner:user.uid,ownerEmail:user.email.toLowerCase(),admins:[user.email.toLowerCase()],miembros:[user.email.toLowerCase()]});$("setup").hidden=true;entrar(user)}
   catch(e){$("status").textContent="No se pudo crear la finca."}};
 $("q").addEventListener("input",search);
+$("nb").onclick=async()=>{const n=$("nf").value.trim();if(!n){say("Escriba el nombre de la finca.");return}await cambiar({nombre:n})};
 $("mb").onclick=async()=>{const e=$("me").value.trim().toLowerCase();if(!e.includes("@")){say("Escriba el correo completo.");return}
   const c={miembros:arrayUnion(e)};if($("ma").checked)c.admins=arrayUnion(e);
   await cambiar(c);$("me").value="";$("ma").checked=false};
